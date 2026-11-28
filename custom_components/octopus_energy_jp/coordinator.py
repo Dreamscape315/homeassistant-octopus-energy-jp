@@ -479,13 +479,19 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 min(starts).isoformat(),
             )
 
-    def _build_metadata(self, statistic_id: str, name: str, unit: str) -> StatisticMetaData:
+    def _build_metadata(
+        self,
+        statistic_id: str,
+        name: str,
+        unit: str,
+        unit_class: str | None = None,
+    ) -> StatisticMetaData:
         metadata: dict[str, Any] = {
             "has_sum": True,
             "name": name,
             "source": DOMAIN,
             "statistic_id": statistic_id,
-            "unit_class": None,
+            "unit_class": unit_class,
             "unit_of_measurement": unit,
         }
         if _MEAN_TYPE_NONE is not None:
@@ -523,12 +529,22 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         async_add_external_statistics(
             self.hass,
-            self._build_metadata(consumption_id, f"Octopus Energy Japan {spin} Consumption", "kWh"),
+            self._build_metadata(
+                consumption_id,
+                f"Octopus Energy Japan {spin} Consumption",
+                "kWh",
+                unit_class="energy",
+            ),
             consumption_stats,
         )
         async_add_external_statistics(
             self.hass,
-            self._build_metadata(cost_id, f"Octopus Energy Japan {spin} Cost", "JPY"),
+            self._build_metadata(
+                cost_id,
+                f"Octopus Energy Japan {spin} Cost",
+                "JPY",
+                unit_class=None,
+            ),
             cost_stats,
         )
 
