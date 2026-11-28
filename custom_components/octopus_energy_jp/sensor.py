@@ -369,10 +369,16 @@ class OctopusJapanTotalConsumptionSensor(OctopusJapanBaseSensor):
     Unknown while the statistics are still catching up (first backfill), so
     recorder takes the full total as its starting point instead of counting
     the backfilled history as new consumption.
+
+    Uses `TOTAL` (with `last_reset` left as None) instead of
+    `TOTAL_INCREASING`: the 48-hour overlap window can slightly revise a
+    recent reading downward if Kraken updates an estimate, which would make
+    recorder treat a `TOTAL_INCREASING` sensor as having reset to 0 and
+    record a huge false consumption spike.
     """
 
     _attr_device_class = SensorDeviceClass.ENERGY
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_state_class = SensorStateClass.TOTAL
     _attr_native_unit_of_measurement = "kWh"
     _attr_name = "Total Consumption"
 

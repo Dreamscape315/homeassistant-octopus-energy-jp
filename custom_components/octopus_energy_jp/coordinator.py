@@ -169,6 +169,8 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._recent_readings: dict[str, list[dict[str, Any]]] = {}
         self._recent_start: datetime | None = None
         self._sync_task: asyncio.Task | None = None
+        self._refresh_in_progress = False
+        self._sync_completed_during_refresh = False
 
     # ------------------------------------------------------------------
     # Coordinator refresh
@@ -176,28 +178,42 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _async_update_data(self) -> dict[str, Any]:
         now = dt_util.utcnow()
+        self._refresh_in_progress = True
+        self._sync_completed_during_refresh = False
         try:
-            await self._async_refresh_account(now)
-            await self._async_refresh_bills(now)
-            recent_start = _floor_hour(now - timedelta(hours=LATEST_READING_LOOKBACK_HOURS))
-            readings_by_spin = await self._client.async_get_electricity_half_hourly(
-                self.account_number, recent_start, now
-            )
-        except OctopusJapanAuthError as err:
-            raise ConfigEntryAuthFailed(str(err)) from err
-        except OctopusJapanApiError as err:
-            if self.data is None:
-                raise UpdateFailed(str(err)) from err
-            # Keep showing the last known values rather than going
-            # unavailable; a Total sensor dropping out and coming back is
-            # harmless, but it must never report 0.
-            _LOGGER.warning("Refresh failed, keeping the previous values: %s", err)
-            return self.data
+            try:
+                await self._async_refresh_account(now)
+                await self._async_refresh_bills(now)
+                recent_start = _floor_hour(now - timedelta(hours=LATEST_READING_LOOKBACK_HOURS))
+                readings_by_spin = await self._client.async_get_electricity_half_hourly(
+                    self.account_number, recent_start, now
+                )
+            except OctopusJapanAuthError as err:
+                raise ConfigEntryAuthFailed(str(err)) from err
+            except OctopusJapanApiError as err:
+                if self.data is None:
+                    raise UpdateFailed(str(err)) from err
+                # Keep showing the last known values rather than going
+                # unavailable; a Total sensor dropping out and coming back is
+                # harmless, but it must never report 0.
+                _LOGGER.warning("Refresh failed, keeping the previous values: %s", err)
+                return self.data
 
-        self._recent_readings = readings_by_spin
-        self._recent_start = recent_start
-        self._async_start_statistics_sync()
-        return await self._async_build_data()
+            self._recent_readings = readings_by_spin
+            self._recent_start = recent_start
+            data = await self._async_build_data()
+            if self._sync_completed_during_refresh:
+                # A previous background sync finished while we were building
+                # `data`; re-read so we don't return stale totals.
+                self._sync_completed_during_refresh = False
+                data = await self._async_build_data()
+            # Start the background statistics sync *after* building `data` so
+            # its `async_set_updated_data` cannot race ahead of this return
+            # and then get overwritten by the older snapshot.
+            self._async_start_statistics_sync()
+            return data
+        finally:
+            self._refresh_in_progress = False
 
     async def _async_refresh_account(self, now: datetime) -> None:
         if (
@@ -324,7 +340,12 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # Publish the new week/month/total values right away instead
                 # of waiting for the next refresh.
                 await get_instance(self.hass).async_block_till_done()
-                self.async_set_updated_data(await self._async_build_data())
+                if self._refresh_in_progress:
+                    # Let the in-flight `_async_update_data` publish the fresh
+                    # snapshot instead of racing with its return value.
+                    self._sync_completed_during_refresh = True
+                else:
+                    self.async_set_updated_data(await self._async_build_data())
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Unexpected error while syncing Energy Dashboard statistics")
 
@@ -484,8 +505,8 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cost_stats: list[StatisticData] = []
         for hour_start in sorted(hourly):
             bucket = hourly[hour_start]
-            sums["value"] += bucket["value"]
-            sums["cost"] += bucket["cost"]
+            sums["value"] = round(sums["value"] + bucket["value"], 6)
+            sums["cost"] = round(sums["cost"] + bucket["cost"], 6)
             consumption_stats.append(
                 StatisticData(start=hour_start, state=bucket["value"], sum=sums["value"])
             )
@@ -527,23 +548,34 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return dt_util.utc_from_timestamp(row["end"]) if row else None
 
     async def _async_get_sum_before(self, statistic_id: str, start: datetime) -> float:
-        """Cumulative sum just before `start`: the latest sum minus the
-        hourly deltas (`state`) of every row from `start` onwards."""
-        row = await self._async_get_last_row(statistic_id)
-        if row is None:
-            return 0.0
-        rows = await get_instance(self.hass).async_add_executor_job(
-            statistics_during_period,
-            self.hass,
-            start,
-            None,
-            {statistic_id},
-            "hour",
-            None,
-            {"state"},
-        )
-        later = sum(float(r.get("state") or 0) for r in rows.get(statistic_id, []))
-        return float(row.get("sum") or 0.0) - later
+        """Cumulative sum of the last recorded hour strictly before `start`.
+
+        Reading the last row before `start` directly (instead of subtracting
+        later rows' deltas from the latest `sum`) avoids floating-point drift
+        and self-heals if a previous sync ever missed an hour in the overlap
+        window.
+        """
+        for lookback_days in (7, BACKFILL_MAX_DAYS + 1):
+            window_start = start - timedelta(days=lookback_days)
+            rows = await get_instance(self.hass).async_add_executor_job(
+                statistics_during_period,
+                self.hass,
+                window_start,
+                start,
+                {statistic_id},
+                "hour",
+                None,
+                {"sum"},
+            )
+            stat_rows = rows.get(statistic_id) or []
+            if stat_rows:
+                # Guard against recorder backends that might include `start`
+                # at the upper boundary.
+                start_ts = start.timestamp()
+                before = [r for r in stat_rows if r.get("start", start_ts) < start_ts]
+                if before:
+                    return float(before[-1].get("sum") or 0.0)
+        return 0.0
 
     async def _async_get_totals(self, spins: list[str]) -> tuple[float | None, float | None]:
         """Total consumption/cost across all spins, from the statistics'
