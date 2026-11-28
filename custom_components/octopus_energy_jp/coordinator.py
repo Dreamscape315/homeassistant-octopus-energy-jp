@@ -414,8 +414,9 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     return False
 
             hourly = _aggregate_hourly(readings_by_spin, since=chunk_start)
+            multi_meter = len(spins) > 1
             for spin in spins:
-                self._write_statistics(spin, hourly.get(spin, {}), sums[spin])
+                self._write_statistics(spin, hourly.get(spin, {}), sums[spin], multi_meter=multi_meter)
             chunk_start = chunk_end
 
         _LOGGER.debug("Statistics sync finished (%s request(s))", requests_made)
@@ -501,7 +502,12 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return metadata  # type: ignore[return-value]
 
     def _write_statistics(
-        self, spin: str, hourly: dict[datetime, dict[str, float]], sums: dict[str, float]
+        self,
+        spin: str,
+        hourly: dict[datetime, dict[str, float]],
+        sums: dict[str, float],
+        *,
+        multi_meter: bool = False,
     ) -> None:
         """Write one chunk's hourly rows for a spin, advancing `sums` in
         place. Existing rows with the same start hour are overwritten."""
@@ -520,6 +526,7 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         consumption_id = self._statistic_id(spin, "consumption")
         cost_id = self._statistic_id(spin, "cost")
+        meter_label = f" ({spin[-4:]})" if multi_meter else ""
         _LOGGER.debug(
             "Writing %s hourly statistics for %s (%s -> %s)",
             len(consumption_stats),
@@ -531,7 +538,7 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.hass,
             self._build_metadata(
                 consumption_id,
-                f"Octopus Energy Japan {spin} Consumption",
+                f"Octopus Energy Japan{meter_label} Consumption",
                 "kWh",
                 unit_class="energy",
             ),
@@ -541,7 +548,7 @@ class OctopusJapanDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.hass,
             self._build_metadata(
                 cost_id,
-                f"Octopus Energy Japan {spin} Cost",
+                f"Octopus Energy Japan{meter_label} Cost",
                 "JPY",
                 unit_class=None,
             ),

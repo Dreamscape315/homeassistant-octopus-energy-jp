@@ -17,7 +17,7 @@ An unofficial Home Assistant custom integration that brings electricity consumpt
   - Automatically aggregates half-hourly electricity usage and estimated costs into top-of-the-hour external statistics (`recorder external statistics`), each hour recorded at the time the electricity was actually used.
   - On first run, backfills history from your contract start date (up to 5 years) in the background, gently paced so it doesn't trip the API's rate limits; an interrupted backfill resumes where it stopped.
   - Late-arriving meter data is picked up automatically: every sync re-reads and rewrites the last 48 hours.
-  - Add the `Octopus Energy Japan <SPIN> Consumption` / `Cost` statistics under **Settings → Dashboards → Energy**.
+  - Add the `Octopus Energy Japan Consumption` / `Cost` statistics under **Settings → Dashboards → Energy** (multi-meter accounts include the last 4 digits of the SPIN).
 - **Comprehensive Sensors (20 Entities)**:
   - **Usage & Cost Tracking**: Half-hourly, today, this week, this month, and total cumulative consumption and cost estimates.
   - **Financial & Billing**: Account balance, overdue balance, and latest bill amount (with billing period and statement dates).
@@ -37,7 +37,7 @@ An unofficial Home Assistant custom integration that brings electricity consumpt
 | **This Week's Cost Estimate** | JPY | Monetary | Estimated cost for this week |
 | **This Month's Consumption** | kWh | Energy | Cumulative usage for this month (from 1st 00:00) |
 | **This Month's Cost Estimate** | JPY | Monetary | Estimated cost for this month |
-| **Total Consumption** | kWh | Energy (Total Increasing) | Overall usage since the contract start |
+| **Total Consumption** | kWh | Energy (Total) | Overall usage since the contract start |
 | **Total Cost** | JPY | Monetary | Overall estimated cost since the contract start |
 | **Account Balance** | JPY | Monetary | Current account balance |
 | **Overdue Balance** | JPY | Monetary | Overdue amount |
@@ -71,11 +71,11 @@ An unofficial Home Assistant custom integration that brings electricity consumpt
 1. In Home Assistant, go to **Settings → Devices & Services → Add Integration**.
 2. Search for **Octopus Energy Japan**.
 3. Enter your Octopus Energy Japan account **email and password**.
-4. Set up the **Energy Dashboard**:
+4. Set up the **Energy Dashboard** (and any custom **Statistics Graph** cards):
    - Go to **Settings → Dashboards → Energy**.
-   - Under **Electricity grid**, click **Add consumption** and select **`Octopus Energy Japan <SPIN> Consumption`** (recommended).
-   - Under **Track costs**, choose **Use an entity tracking the total costs** and select **`Octopus Energy Japan <SPIN> Cost`**.
-   - Why not the `Total Consumption` / `Total Cost` sensors? Octopus meter data arrives hours late. The `<SPIN>` statistics are written by the integration with each reading's real time, while Home Assistant's statistics for a sensor book usage at the moment the late data arrived, shifting your hourly graph by several hours.
+   - Under **Electricity grid**, click **Add consumption** and select **`Octopus Energy Japan Consumption`** (recommended; multi-meter accounts show the last 4 digits of the SPIN).
+   - Under **Track costs**, choose **Use an entity tracking the total costs** and select **`Octopus Energy Japan Cost`**.
+   - Why not the `This Month's / Total Consumption` sensors for bar charts? Octopus meter data arrives hours (or occasionally days) late. The external statistics are written with each reading's real timestamp, while Home Assistant records sensor state changes at the moment the data arrives—which shifts hourly bars or lumps multi-day catch-up into a single spike. Use the sensors for current totals (e.g. Tile cards) and the external statistics for graphs.
 5. The history backfill runs in the background after setup and may take a few minutes (one request every 15 seconds); the Energy Dashboard fills in as it progresses.
 
 ### Acknowledgements
@@ -98,7 +98,7 @@ An unofficial Home Assistant custom integration that brings electricity consumpt
   - 自动将半小时用电量及预估费用按整点聚合后写入 Home Assistant 外部长期统计（`recorder external statistics`），每小时的用量记在实际用电的时间。
   - 首次运行时从合同开始日期起（最多 5 年）在后台回填历史数据，请求节奏放缓，避免触发 API 限流；中断后会从断点继续。
   - 自动补上延迟上报的电表数据：每次同步都会重新读取并覆盖最近 48 小时。
-  - 在 **设置 → 仪表盘 → 能源** 中选择 `Octopus Energy Japan <SPIN> Consumption` / `Cost` 统计即可。
+  - 在 **设置 → 仪表盘 → 能源** 中选择 `Octopus Energy Japan Consumption` / `Cost` 统计即可（多电表账户会附带 SPIN 后 4 位）。
 - **丰富的传感器体系（共 20 个实体）**：
   - **周期用电与费用**：最近半小时、今日、本周、本月及自接入以来的总累计用电量与预估费用。
   - **财务与账单**：账户余额、逾期未缴金额、最新账单金额（含账单周期与开票日属性）。
@@ -118,7 +118,7 @@ An unofficial Home Assistant custom integration that brings electricity consumpt
 | **This Week's Cost Estimate** | JPY | Monetary | 本周累计预估电费 |
 | **This Month's Consumption** | kWh | Energy | 本月累计用电量（当月 1 号 0 点起） |
 | **This Month's Cost Estimate** | JPY | Monetary | 本月累计预估电费 |
-| **Total Consumption** | kWh | Energy (Total Increasing) | 自合同开始以来的总累计用电量 |
+| **Total Consumption** | kWh | Energy (Total) | 自合同开始以来的总累计用电量 |
 | **Total Cost** | JPY | Monetary | 自合同开始以来的总累计预估费用 |
 | **Account Balance** | JPY | Monetary | 账户余额（整円） |
 | **Overdue Balance** | JPY | Monetary | 逾期未缴金额 |
@@ -151,10 +151,10 @@ An unofficial Home Assistant custom integration that brings electricity consumpt
 1. 在 Home Assistant 中进入 **设置 → 设备与服务 → 添加集成**。
 2. 搜索 **Octopus Energy Japan**。
 3. 输入你的 Octopus Energy Japan 官网**邮箱和密码**完成添加。
-4. 进入 **设置 → 仪表盘 → 能源**：
-   - 在 **电网消耗** 中点击 **添加消耗**，选择 **`Octopus Energy Japan <SPIN> Consumption`**（推荐）；
-   - 在 **追踪成本** 中选择 **使用条目跟踪成本**，选择 **`Octopus Energy Japan <SPIN> Cost`**。
-   - 为什么不推荐 `Total Consumption` / `Total Cost` 实体？Octopus 的电表数据会延迟几个小时才到。`<SPIN>` 统计由集成按每条读数的真实时间写入；而实体的统计是 Home Assistant 按"数据到达的时刻"记账的，整条小时曲线会往后错开几个小时。
+4. 进入 **设置 → 仪表盘 → 能源**（以及自定义 **统计图表（Statistics Graph）** 卡片）：
+   - 在 **电网消耗** 中点击 **添加消耗**，选择 **`Octopus Energy Japan Consumption`**（推荐；多电表账户会带 SPIN 后 4 位）；
+   - 在 **追踪成本** 中选择 **使用条目跟踪成本**，选择 **`Octopus Energy Japan Cost`**。
+   - 为什么不推荐用 `This Month's / Total Consumption` 实体画柱状图？Octopus 的电表数据会延迟数小时（偶尔几天）才到。外部统计由集成按每条读数的真实用电时间写入；而普通实体是 Home Assistant 按“数据到达的时刻”记账的，延迟补齐时会把多天用量堆成单日尖峰。建议实体传感器用于 Tile 卡片看当前累计数值，外部统计用于能源面板和历史柱状图。
 5. 添加完成后，历史数据会在后台回填（每 15 秒一次请求），可能需要几分钟，能源仪表盘会随之逐步补全。
 
 ### 鸣谢与参考
